@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 from tap_twitter_ads.transform import transform_record, transform_report
 import copy
 from tap_twitter_ads.exceptions import raise_for_error
-from tap_twitter_ads.exceptions import TwitterAdsBackoffError
+from tap_twitter_ads.exceptions import TwitterAdsBackoffError, TwitterAdsClientError
 
 BOOKMARK_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 LOGGER = singer.get_logger()
@@ -1087,6 +1087,14 @@ class Reports(TwitterAds):
     #  start_date - end_date: required, have to be rounded to the hour
     #      limited to 45 day windows (for SEGMENT queries), 90 days (for non-SEGMENTED)
     # pylint: enable=line-too-long
+    @staticmethod
+    def get_job_id(job_data):
+        """Return the async job id as a string from `id_str`, falling back to `id`."""
+        if not isinstance(job_data, dict):
+            return None
+        job_id = job_data.get('id_str') or job_data.get('id')
+        return str(job_id) if job_id else None
+
     def post_queued_async_jobs(self, client, account_id, report_name, report_entity, entity_ids, report_granularity, \
         report_segment, metric_groups, placement, start_time, end_time, country_id, platform_id):
         queued_job_ids = []
@@ -1123,8 +1131,12 @@ class Reports(TwitterAds):
             queued_job = self.post_resource('queued_job', client, queued_job_path, \
                 queued_job_params)
 
-            queued_job_data = queued_job.get('data')
-            queued_job_id = queued_job_data.get('id_str')
+            queued_job_id = self.get_job_id(queued_job.get('data'))
+            if not queued_job_id:
+                # Fail fast instead of polling with job_ids=None
+                raise TwitterAdsClientError(
+                    'Report: {} - queued_job POST response does not contain a job id: {}'.format(
+                        report_name, queued_job))
             queued_job_ids.append(queued_job_id)
             LOGGER.info('queued_job_ids = {}'.format(queued_job_ids)) # COMMENT OUT
             # End: for chunk_ids in entity_ids
@@ -1164,7 +1176,7 @@ class Reports(TwitterAds):
             jobs_still_running = False
             for async_job_status in async_job_statuses:
                 job_status_dict = self.obj_to_dict(async_job_status)
-                job_id = job_status_dict.get('id_str')
+                job_id = self.get_job_id(job_status_dict)
                 job_status = job_status_dict.get('status')
                 if job_status == 'PROCESSING':
                     jobs_still_running = True

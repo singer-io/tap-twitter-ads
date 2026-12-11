@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.2
+  * Fixed async stats job id handling: fall back to `id` when `id_str` is missing and fail fast if no job id is returned (SUPPORT-13566)
+
 ## 1.2.1
   * Improved error handling and retry logic [#48](https://github.com/singer-io/tap-twitter-ads/pull/48)
 

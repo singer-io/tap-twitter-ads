@@ -31,3 +31,15 @@ class TestAsyncJobId(unittest.TestCase):
     def test_post_queued_jobs_raises_without_id(self):
         with self.assertRaises(TwitterAdsClientError):
             self._post({'data': {'status': 'QUEUED'}})
+
+    @mock.patch('tap_twitter_ads.streams.time.sleep')
+    def test_polling_matches_status_with_numeric_id_only(self, mocked_sleep):
+        """Status response has numeric `id` and no `id_str`: URL returned, queued id removed."""
+        stream = Reports()
+        status = {'id': 789, 'status': 'SUCCESS', 'url': 'https://example.com/result.json.gz'}
+        queued_job_ids = ['789']
+        with mock.patch.object(Reports, 'get_resource', return_value=[status]), \
+                mock.patch.object(Reports, 'obj_to_dict', side_effect=lambda x: x):
+            urls = stream.get_async_results_urls(mock.Mock(), 'acc', 'rep', queued_job_ids)
+        self.assertEqual(urls, ['https://example.com/result.json.gz'])
+        self.assertEqual(queued_job_ids, [])
